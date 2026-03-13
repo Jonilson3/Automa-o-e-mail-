@@ -1,0 +1,238 @@
+/**
+ * DataReport — Google Apps Script
+ * =================================
+ * Monitora o Gmail a cada 5 minutos.
+ * Ao detectar um e-mail com CSV anexado, envia para a API no Railway,
+ * recebe o ZIP com os relatórios e responde o e-mail com os anexos.
+ *
+ * CONFIGURAÇÃO:
+ *   1. Substitua RAILWAY_URL e API_KEY pelos seus valores
+ *   2. Execute setupTrigger() UMA vez para ativar o monitoramento automático
+ */
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CONFIGURAÇÃO — edite aqui
+// ─────────────────────────────────────────────────────────────────────────────
+
+const RAILWAY_URL = "https://SEU-PROJETO.up.railway.app/generate"; // ← URL do Railway
+const API_KEY     = "troque-esta-chave-secreta";                    // ← mesma chave do Railway
+const EMPRESA     = "Minha Empresa Ltda";                           // ← nome da empresa
+const LABEL_NAME  = "datareport-processado";                        // label para marcar e-mails já processados
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Função principal — chamada automaticamente pelo trigger
+// ─────────────────────────────────────────────────────────────────────────────
+
+function checkEmails() {
+  // Busca e-mails não lidos com anexo CSV que ainda não foram processados
+  const threads = GmailApp.search(`is:unread has:attachment -label:${LABEL_NAME}`);
+
+  if (threads.length === 0) {
+    Logger.log("Nenhum e-mail novo encontrado.");
+    return;
+  }
+
+  Logger.log(`${threads.length} thread(s) encontrada(s).`);
+
+  // Garante que o label existe
+  let label = GmailApp.getUserLabelByName(LABEL_NAME);
+  if (!label) {
+    label = GmailApp.createLabel(LABEL_NAME);
+  }
+
+  for (const thread of threads) {
+    const messages = thread.getMessages();
+
+    for (const message of messages) {
+      if (!message.isUnread()) continue;
+
+      const attachments = message.getAttachments();
+      const csvAttachment = attachments.find(a =>
+        a.getName().toLowerCase().endsWith(".csv")
+      );
+
+      if (!csvAttachment) {
+        message.markRead();
+        continue;
+      }
+
+      const csvName = csvAttachment.getName();
+      const assunto = message.getSubject() || "Relatório de Dados";
+      const remetente = message.getFrom();
+
+      Logger.log(`Processando: "${assunto}" | CSV: ${csvName} | De: ${remetente}`);
+
+      try {
+        // Chama a API do Railway
+        const zipBlob = callRailwayAPI(csvAttachment, assunto);
+
+        if (zipBlob) {
+          // Extrai os arquivos do ZIP e responde o e-mail
+          const files = extractZip(zipBlob, csvName);
+          sendReply(message, files, csvName, assunto);
+          Logger.log(`✓ Resposta enviada para: ${remetente}`);
+        } else {
+          sendErrorReply(message, csvName, "A API não retornou os relatórios.");
+        }
+
+      } catch (e) {
+        Logger.log(`✗ Erro ao processar: ${e.message}`);
+        sendErrorReply(message, csvName, e.message);
+      }
+
+      message.markRead();
+    }
+
+    // Marca a thread com o label para não processar novamente
+    thread.addLabel(label);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Chama a API no Railway
+// ─────────────────────────────────────────────────────────────────────────────
+
+function callRailwayAPI(csvAttachment, titulo) {
+  // Monta o multipart/form-data manualmente
+  const boundary = "----------DataReport" + Utilities.getUuid().replace(/-/g, "");
+  const csvBytes = csvAttachment.getBytes();
+  const csvName  = csvAttachment.getName();
+
+  // Constrói o corpo da requisição multipart
+  const bodyParts = [];
+
+  // Campo: csv (arquivo)
+  const fileHeader = `--${boundary}\r\nContent-Disposition: form-data; name="csv"; filename="${csvName}"\r\nContent-Type: text/csv\r\n\r\n`;
+  bodyParts.push(Utilities.newBlob(fileHeader).getBytes());
+  bodyParts.push(csvBytes);
+  bodyParts.push(Utilities.newBlob("\r\n").getBytes());
+
+  // Campo: titulo
+  const tituloField = `--${boundary}\r\nContent-Disposition: form-data; name="titulo"\r\n\r\n${titulo}\r\n`;
+  bodyParts.push(Utilities.newBlob(tituloField).getBytes());
+
+  // Campo: empresa
+  const empresaField = `--${boundary}\r\nContent-Disposition: form-data; name="empresa"\r\n\r\n${EMPRESA}\r\n`;
+  bodyParts.push(Utilities.newBlob(empresaField).getBytes());
+
+  // Fechamento
+  bodyParts.push(Utilities.newBlob(`--${boundary}--\r\n`).getBytes());
+
+  // Concatena todas as partes
+  const allBytes = bodyParts.reduce((acc, part) => acc.concat(part), []);
+  const bodyBlob = Utilities.newBlob(allBytes, `multipart/form-data; boundary=${boundary}`);
+
+  const options = {
+    method: "post",
+    contentType: `multipart/form-data; boundary=${boundary}`,
+    payload: bodyBlob.getBytes(),
+    headers: { "X-API-Key": API_KEY },
+    muteHttpExceptions: true,
+    followRedirects: true,
+  };
+
+  Logger.log(`Chamando API: ${RAILWAY_URL}`);
+  const response = UrlFetchApp.fetch(RAILWAY_URL, options);
+  const code = response.getResponseCode();
+
+  if (code !== 200) {
+    const msg = response.getContentText().substring(0, 500);
+    throw new Error(`API retornou status ${code}: ${msg}`);
+  }
+
+  return response.getBlob();
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Extrai arquivos do ZIP retornado pela API
+// ─────────────────────────────────────────────────────────────────────────────
+
+function extractZip(zipBlob, csvName) {
+  const nomeBase = csvName.replace(/\.csv$/i, "");
+  const files = Utilities.unzip(zipBlob);
+  const result = {};
+
+  for (const file of files) {
+    const name = file.getName();
+    if (name.endsWith(".pdf"))  result.pdf  = { blob: file, name: `${nomeBase}.pdf`  };
+    if (name.endsWith(".xlsx")) result.xlsx = { blob: file, name: `${nomeBase}.xlsx` };
+    if (name.endsWith(".md"))   result.md   = { blob: file, name: `${nomeBase}.md`   };
+  }
+
+  return result;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Responde o e-mail com os relatórios anexados
+// ─────────────────────────────────────────────────────────────────────────────
+
+function sendReply(originalMessage, files, csvName, titulo) {
+  const nomeBase = csvName.replace(/\.csv$/i, "");
+  const agora    = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "dd/MM/yyyy 'às' HH:mm");
+
+  const corpo = `Olá!
+
+Seu relatório de "${titulo}" foi gerado com sucesso em ${agora}.
+
+Arquivos em anexo:
+  • ${nomeBase}.pdf   — Relatório completo com gráficos
+  • ${nomeBase}.xlsx  — Planilha formatada com estatísticas
+  • ${nomeBase}.md    — Versão Markdown
+
+— DataReport CLI · ${EMPRESA}`;
+
+  const attachments = [];
+  if (files.pdf)  attachments.push(files.pdf.blob.setName(files.pdf.name));
+  if (files.xlsx) attachments.push(files.xlsx.blob.setName(files.xlsx.name));
+  if (files.md)   attachments.push(files.md.blob.setName(files.md.name));
+
+  originalMessage.reply(corpo, { attachments });
+}
+
+function sendErrorReply(originalMessage, csvName, errorMsg) {
+  const corpo = `Olá!
+
+Recebi o arquivo "${csvName}", mas ocorreu um erro ao gerar o relatório:
+
+${errorMsg}
+
+Verifique se o arquivo CSV está correto e tente novamente.
+
+— DataReport CLI · ${EMPRESA}`;
+
+  originalMessage.reply(corpo);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Configuração do trigger automático
+// Execute esta função UMA VEZ para ativar o monitoramento a cada 5 minutos
+// ─────────────────────────────────────────────────────────────────────────────
+
+function setupTrigger() {
+  // Remove triggers antigos para evitar duplicatas
+  const triggers = ScriptApp.getProjectTriggers();
+  for (const trigger of triggers) {
+    if (trigger.getHandlerFunction() === "checkEmails") {
+      ScriptApp.deleteTrigger(trigger);
+    }
+  }
+
+  // Cria trigger que roda a cada 5 minutos
+  ScriptApp.newTrigger("checkEmails")
+    .timeBased()
+    .everyMinutes(5)
+    .create();
+
+  Logger.log("✓ Trigger configurado: checkEmails rodará a cada 5 minutos.");
+}
+
+// Para remover o trigger (pausar o monitoramento)
+function removeTrigger() {
+  const triggers = ScriptApp.getProjectTriggers();
+  for (const trigger of triggers) {
+    if (trigger.getHandlerFunction() === "checkEmails") {
+      ScriptApp.deleteTrigger(trigger);
+    }
+  }
+  Logger.log("✓ Trigger removido. Monitoramento pausado.");
+}
