@@ -1,2 +1,293 @@
-# Automa-o-e-mail-
-Criar uma automação pelo e-mail que ler arquivos CSV e gera relatório em pdf
+# 📊 DataReport — Sistema Automático de Relatórios
+
+> Envie um CSV ou Excel por e-mail → receba PDF, Excel, Markdown e HTML interativo em minutos, gerados automaticamente na nuvem.
+
+![DataReport](https://img.shields.io/badge/DataReport-CLI-black?style=for-the-badge)
+![Python](https://img.shields.io/badge/Python-3.11-blue?style=for-the-badge)
+![Render](https://img.shields.io/badge/Hospedado-Render.com-46E3B7?style=for-the-badge)
+![Google](https://img.shields.io/badge/Automação-Apps%20Script-4285F4?style=for-the-badge)
+
+---
+
+## 🗺️ Como funciona
+
+```
+📱 Celular / PC
+  → Envia e-mail com .csv ou .xlsx anexado
+      → 📋 Google Apps Script (monitora Gmail a cada 1 min)
+          → 🚀 API no Render.com (roda o main.py)
+              → 📊 Gera PDF + Excel + Markdown + HTML
+                  → 📧 Responde o e-mail com os 4 arquivos
+```
+
+---
+
+## 📁 Estrutura do Repositório
+
+```
+datareport-api/
+├── main.py           # Motor principal — análise + geração de relatórios
+├── app.py            # API Flask — recebe CSV e retorna ZIP com relatórios
+├── requirements.txt  # Dependências Python
+├── Dockerfile        # Ambiente Docker para o Render
+├── Procfile          # Comando de inicialização
+└── README.md         # Este guia
+```
+
+> O arquivo `Codigo.gs` (Google Apps Script) **não vai no repositório** — ele fica no script.google.com.
+
+---
+
+## ⚙️ Pré-requisitos
+
+- Conta no **GitHub** (gratuito) → github.com
+- Conta no **Render.com** (gratuito) → render.com
+- Conta **Google** com Gmail
+
+---
+
+## 🚀 PARTE 1 — Subir a API no Render
+
+### 1.1 — Criar o repositório no GitHub
+
+1. Acesse **github.com** → clique em **"New repository"**
+2. Nome: `datareport-api` → marque **Private** → **Create**
+3. Clique em **"uploading an existing file"** e suba estes 5 arquivos:
+   - `main.py`
+   - `app.py`
+   - `requirements.txt`
+   - `Dockerfile`
+   - `Procfile`
+4. Clique em **"Commit changes"**
+
+---
+
+### 1.2 — Criar o serviço no Render
+
+1. Acesse **render.com** → **"New +"** → **"Web Service"**
+2. Clique em **"Connect GitHub"** e autorize
+3. Selecione o repositório `datareport-api`
+4. Preencha as configurações:
+
+| Campo | Valor |
+|---|---|
+| Name | `datareport-api` |
+| Region | `Ohio (US East)` |
+| Branch | `main` |
+| Runtime | `Docker` ✅ |
+| Instance Type | `Free` |
+
+5. Clique em **"Advanced"** e adicione as variáveis de ambiente:
+
+| Key | Value |
+|---|---|
+| `DATAREPORT_API_KEY` | Uma senha forte (ex: `minha-chave-2026-xyz`) |
+| `DATAREPORT_EMPRESA` | Nome da sua empresa |
+
+6. Clique em **"Create Web Service"**
+7. Aguarde o build (~5 minutos na primeira vez)
+
+---
+
+### 1.3 — Confirmar que está funcionando
+
+Após o build, copie sua URL (ex: `https://datareport-api.onrender.com`) e abra no navegador.
+
+Deve aparecer:
+```json
+{"status": "ok", "service": "DataReport API"}
+```
+
+✅ **API no ar!** Copie essa URL — você vai precisar dela no próximo passo.
+
+---
+
+## 📋 PARTE 2 — Configurar o Google Apps Script
+
+### 2.1 — Criar o projeto
+
+1. Acesse **script.google.com**
+2. Clique em **"Novo projeto"**
+3. Renomeie para `DataReport` (opcional)
+4. Apague todo o conteúdo padrão (**Ctrl+A** → **Delete**)
+5. Cole todo o conteúdo do arquivo `Codigo.gs`
+
+---
+
+### 2.2 — Preencher as configurações
+
+No topo do arquivo, edite as 3 linhas obrigatórias:
+
+```javascript
+const RENDER_URL = "https://datareport-api.onrender.com/generate"; // ← sua URL + /generate
+const API_KEY    = "minha-chave-2026-xyz";  // ← mesma chave do Render
+const EMPRESA    = "Minha Empresa Ltda";    // ← nome da sua empresa
+```
+
+---
+
+### 2.3 — Configurações opcionais
+
+```javascript
+// Salvar relatórios no Google Drive automaticamente
+// → Abra a pasta no Drive, copie o ID da URL e cole aqui
+const DRIVE_FOLDER_ID = "";  // ex: "1ABCdef123..."
+
+// Registrar histórico em uma planilha Google Sheets
+// → Crie uma planilha, copie o ID da URL e cole aqui
+const SHEETS_LOG_ID = "";    // ex: "1XYZabc456..."
+```
+
+**Como obter o ID da pasta do Drive:**
+- Abra a pasta no Drive
+- A URL será: `https://drive.google.com/drive/folders/1ABCdef123...`
+- O ID é a parte após `/folders/`
+
+---
+
+### 2.4 — Autorizar e ativar
+
+1. Salve com **Ctrl+S**
+2. No dropdown de funções (topo), selecione **`setupTrigger`**
+3. Clique em **▶ Executar**
+4. O Google pedirá permissões — clique em **"Revisar permissões"** → **"Avançado"** → **"Ir para DataReport"** → **"Permitir"**
+5. Nos logs deve aparecer:
+```
+✓ Triggers configurados!
+  • checkEmails → a cada 1 minuto
+  • pingServer  → a cada 5 minutos
+```
+
+✅ **Automação ativa!** Pode fechar o Apps Script — ele roda nos servidores do Google.
+
+---
+
+## 📱 PARTE 3 — Usar o sistema
+
+### Como gerar um relatório
+
+1. Abra o **Gmail** no celular ou PC
+2. Crie um novo e-mail **para si mesmo**
+3. **Assunto:** será o título do relatório (ex: `Vendas Março 2026`)
+4. **Anexo:** qualquer arquivo `.csv` ou `.xlsx`
+5. **Envie!**
+
+Em até **1-2 minutos** você receberá a resposta com:
+
+| Arquivo | Conteúdo |
+|---|---|
+| `📄 relatorio.pdf` | Relatório completo com gráficos, capa com logo, tema escuro |
+| `📊 relatorio.xlsx` | Planilha formatada com estatísticas e distribuições |
+| `📝 relatorio.md` | Versão Markdown estruturada |
+| `🌐 relatorio.html` | Dashboard interativo — abra no navegador |
+
+---
+
+## 🔧 Ajustes e personalizações
+
+### Alterar o intervalo de verificação de e-mails
+
+No `Codigo.gs`, na função `setupTrigger()`:
+```javascript
+// Linha que controla o intervalo (mínimo: 1 minuto)
+ScriptApp.newTrigger("checkEmails").timeBased().everyMinutes(1).create();
+//                                                              ↑ altere aqui
+```
+Após alterar, execute `setupTrigger()` novamente.
+
+---
+
+### Atualizar a logo da empresa
+
+No `main.py`, linha com `_LOGO_B64`:
+1. Converta sua nova logo para base64: [base64.guru](https://base64.guru/converter/encode/image)
+2. Substitua o valor da variável `_LOGO_B64`
+3. Suba o arquivo atualizado no GitHub
+
+---
+
+### Alterar as cores do relatório
+
+No `main.py`, altere a variável `_PALETTE`:
+```python
+_PALETTE = ["#f59e0b", "#ef4444", "#10b981", "#3b82f6",
+            "#8b5cf6", "#ec4899", "#06b6d4", "#84cc16"]
+```
+
+---
+
+### Pausar o monitoramento
+
+No Apps Script, execute a função `removeTrigger()`.
+Para reativar, execute `setupTrigger()` novamente.
+
+---
+
+## 🛠️ Solução de problemas
+
+| Problema | Solução |
+|---|---|
+| E-mail não chega | Verifique em **Apps Script → Execuções** se há erros |
+| Erro 500 | Veja os logs em **Render → Deployments → Logs** |
+| Erro 502 | Servidor adormeceu — o retry automático vai resolver |
+| Erro 405 | A `RENDER_URL` está sem `/generate` no final |
+| CSV não lido | Verifique se o arquivo tem mais de 1 coluna |
+| Build falhou | Confirme que o `Dockerfile` está no repositório |
+
+---
+
+## 📦 O que cada arquivo faz
+
+### `main.py`
+Motor principal da análise. Recebe um CSV/Excel e gera:
+- Estatísticas numéricas completas (média, desvio, percentis, assimetria, curtose)
+- Distribuições categóricas com gráficos de pizza ou barras
+- Matriz de correlação com heatmap
+- Insights automáticos (outliers, dominância, correlações, variabilidade)
+- Nota de qualidade A–F
+- Suporte a arquivos grandes (amostragem automática acima de 50k linhas)
+
+### `app.py`
+API Flask que:
+- Recebe o CSV via POST `/generate`
+- Valida a API Key no header `X-API-Key`
+- Roda o `main.py` em subprocesso
+- Retorna um ZIP com PDF + Excel + MD + HTML
+
+### `Codigo.gs`
+Apps Script que:
+- Monitora o Gmail a cada 1 minuto
+- Pinga o servidor a cada 5 minutos para não adormecer
+- Detecta e-mails não lidos com `.csv` ou `.xlsx` anexado
+- Chama a API e extrai o ZIP
+- Responde o e-mail com os 4 arquivos
+- Retry automático em caso de falha (até 3 tentativas)
+- Limpeza automática de retries antigos (>7 dias)
+- Log opcional no Google Sheets
+- Salvamento opcional no Google Drive
+
+---
+
+## 💰 Custos
+
+| Serviço | Plano | Custo |
+|---|---|---|
+| GitHub | Free | R$ 0 |
+| Render.com | Free (750h/mês) | R$ 0 |
+| Google Apps Script | Free | R$ 0 |
+| Gmail | Free | R$ 0 |
+| **Total** | | **R$ 0/mês** |
+
+---
+
+## 📝 Notas importantes
+
+- **Segurança:** nunca compartilhe o arquivo `Codigo.gs` com a `API_KEY` preenchida
+- **Render Free:** o servidor pode adormecer após 15 min sem uso — o `pingServer` previne isso
+- **Gmail:** o assunto do e-mail enviado vira o título do relatório gerado
+- **Múltiplos arquivos:** você pode anexar vários CSVs/Excel no mesmo e-mail
+- **Tamanho máximo:** arquivos acima de 50k linhas são amostrados automaticamente em 10k linhas
+
+---
+
+*Gerado com ❤️ — DataReport CLI*

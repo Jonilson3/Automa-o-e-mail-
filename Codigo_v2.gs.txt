@@ -1,0 +1,405 @@
+/**
+ * DataReport — Google Apps Script v6
+ * Melhorias:
+ *   - Ping automático a cada 10min
+ *   - Retry automático com fila
+ *   - Suporte a múltiplos CSVs
+ *   - Limpeza automática de retries antigos
+ *   - Assunto do e-mail informativo (nota de qualidade + arquivo)
+ *   - Salvar relatórios no Google Drive automaticamente
+ *   - Notificação WhatsApp via Twilio
+ *   - Log de histórico em planilha Google Sheets
+ */
+
+const RENDER_URL   = "https://datareport-api.onrender.com/generate";
+const API_KEY      = "Jonilson3%";
+const EMPRESA      = "Ramo.py Ltda";
+
+// Google Drive — ID da pasta onde salvar os relatórios
+// Para obter: abra a pasta no Drive e copie o ID da URL
+// Ex: https://drive.google.com/drive/folders/1ABC... → ID = "1ABC..."
+const DRIVE_FOLDER_ID = "";  // ← deixe vazio para não salvar no Drive
+
+// Google Sheets — ID da planilha de histórico (opcional)
+// Deixe vazio para não registrar histórico
+const SHEETS_LOG_ID = "";  // ← ID da planilha
+
+// Twilio WhatsApp
+const TWILIO_SID   = "AC8c9bb2f486f33433b92b51d6170e3d0c";
+const TWILIO_TOKEN = "dbb665ad96322c4fa17388738cc9466c";
+const TWILIO_FROM  = "whatsapp:+14155238886";
+const WHATSAPP_TO  = "whatsapp:+5599984214616";
+
+const LABEL_PROCESSADO = "datareport-processado";
+const LABEL_RETRY      = "datareport-retry";
+const MAX_RETRIES      = 3;
+const RETRY_TTL_DAYS   = 7;  // limpa retries com mais de 7 dias
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Função principal
+// ─────────────────────────────────────────────────────────────────────────────
+
+function checkEmails() {
+  const labelProcessado = _getOrCreateLabel(LABEL_PROCESSADO);
+  const labelRetry      = _getOrCreateLabel(LABEL_RETRY);
+
+  // Limpa retries antigos automaticamente
+  _cleanOldRetries();
+
+  // Processa e-mails novos
+  const novos = GmailApp.search(`is:unread has:attachment -label:${LABEL_PROCESSADO} -label:${LABEL_RETRY}`);
+  Logger.log(`E-mails novos: ${novos.length}`);
+  for (const thread of novos) {
+    _processThread(thread, labelProcessado, labelRetry);
+  }
+
+  // Reprocessa e-mails que falharam
+  const retries = GmailApp.search(`label:${LABEL_RETRY}`);
+  Logger.log(`E-mails em retry: ${retries.length}`);
+  for (const thread of retries) {
+    thread.removeLabel(labelRetry);
+    _processThread(thread, labelProcessado, labelRetry);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Ping para manter servidor acordado
+// ─────────────────────────────────────────────────────────────────────────────
+
+function pingServer() {
+  const baseUrl = RENDER_URL.replace("/generate", "/");
+  try {
+    const res = UrlFetchApp.fetch(baseUrl, { method: "get", muteHttpExceptions: true });
+    Logger.log(`Ping: status ${res.getResponseCode()}`);
+  } catch (e) {
+    Logger.log(`Ping falhou: ${e.message}`);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Processa thread
+// ─────────────────────────────────────────────────────────────────────────────
+
+function _processThread(thread, labelProcessado, labelRetry) {
+  let algumErro = false;
+
+  for (const message of thread.getMessages()) {
+    if (!message.isUnread()) continue;
+
+    const csvs = message.getAttachments().filter(a => {
+      const name = a.getName().toLowerCase();
+      return name.endsWith(".csv") || name.endsWith(".xlsx") || name.endsWith(".xls");
+    });
+    if (csvs.length === 0) { message.markRead(); continue; }
+
+    const assunto = message.getSubject() || "Relatório de Dados";
+    Logger.log(`Processando: "${assunto}" | ${csvs.length} CSV(s)`);
+
+    const resultados = [];
+    let houveErro    = false;
+
+    for (const csv of csvs) {
+      Logger.log(`  → ${csv.getName()}`);
+      try {
+        const zipBytes = _callAPI(csv, assunto);
+        const files    = _extractZip(zipBytes, csv.getName());
+        resultados.push({ csv: csv.getName(), files, erro: null });
+
+        // Salva no Google Drive se configurado
+        if (DRIVE_FOLDER_ID) {
+          _saveToDrive(files, csv.getName(), assunto);
+        }
+
+      } catch (e) {
+        Logger.log(`  ✗ Erro: ${e.message}`);
+        resultados.push({ csv: csv.getName(), files: null, erro: e.message });
+        houveErro = true;
+      }
+    }
+
+    _sendReply(message, resultados, assunto);
+    _sendWhatsApp(resultados, assunto);
+    _logToSheets(resultados, assunto);
+    message.markRead();
+
+    if (houveErro) algumErro = true;
+  }
+
+  if (algumErro) {
+    const retryCount = _getRetryCount(thread);
+    if (retryCount < MAX_RETRIES) {
+      _setRetryCount(thread, retryCount + 1);
+      thread.addLabel(labelRetry);
+      Logger.log(`Retry agendado (${retryCount + 1}/${MAX_RETRIES})`);
+    } else {
+      Logger.log(`Máximo de retries atingido. Marcando como processado.`);
+      thread.addLabel(labelProcessado);
+      _clearRetryCount(thread);
+    }
+  } else {
+    thread.addLabel(labelProcessado);
+    _clearRetryCount(thread);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Chama a API
+// ─────────────────────────────────────────────────────────────────────────────
+
+function _callAPI(csvAttachment, titulo) {
+  const boundary = "----------DR" + Utilities.getUuid().replace(/-/g, "");
+  const csvBytes = csvAttachment.getBytes();
+  const csvName  = csvAttachment.getName();
+  const CRLF     = "\r\n";
+
+  let parts = [];
+  const isExcel = csvName.toLowerCase().endsWith(".xlsx") || csvName.toLowerCase().endsWith(".xls");
+  const mimeType = isExcel ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "text/csv";
+  parts.push(Utilities.newBlob(`--${boundary}${CRLF}Content-Disposition: form-data; name="csv"; filename="${csvName}"${CRLF}Content-Type: ${mimeType}${CRLF}${CRLF}`).getBytes());
+  parts.push(csvBytes);
+  parts.push(Utilities.newBlob(`${CRLF}--${boundary}${CRLF}Content-Disposition: form-data; name="titulo"${CRLF}${CRLF}${titulo}${CRLF}`).getBytes());
+  parts.push(Utilities.newBlob(`--${boundary}${CRLF}Content-Disposition: form-data; name="empresa"${CRLF}${CRLF}${EMPRESA}${CRLF}`).getBytes());
+  parts.push(Utilities.newBlob(`--${boundary}--${CRLF}`).getBytes());
+
+  const allBytes = parts.reduce((a, b) => a.concat(b), []);
+  const options  = {
+    method: "post",
+    contentType: `multipart/form-data; boundary=${boundary}`,
+    payload: allBytes,
+    headers: { "X-API-Key": API_KEY },
+    muteHttpExceptions: true,
+  };
+
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const response = UrlFetchApp.fetch(RENDER_URL, options);
+    const code     = response.getResponseCode();
+    if (code === 200) return response.getContent();
+    Logger.log(`  Status ${code} na tentativa ${attempt}`);
+    if (attempt < 2) Utilities.sleep(10000);
+    else throw new Error(`API retornou status ${code}`);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Extrai ZIP
+// ─────────────────────────────────────────────────────────────────────────────
+
+function _extractZip(zipBytes, csvName) {
+  const nomeBase = csvName.replace(/\.(csv|xlsx|xls)$/i, "");
+  const zipBlob  = Utilities.newBlob(zipBytes, "application/zip", "relatorios.zip");
+  const files    = Utilities.unzip(zipBlob);
+  const result   = {};
+  for (const file of files) {
+    const name = file.getName();
+    if (name.endsWith(".pdf"))  result.pdf  = file.setName(`${nomeBase}.pdf`);
+    if (name.endsWith(".xlsx")) result.xlsx = file.setName(`${nomeBase}.xlsx`);
+    if (name.endsWith(".md"))   result.md   = file.setName(`${nomeBase}.md`);
+    if (name.endsWith(".html")) result.html = file.setName(`${nomeBase}.html`);
+  }
+  return result;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Salva relatórios no Google Drive
+// ─────────────────────────────────────────────────────────────────────────────
+
+function _saveToDrive(files, csvName, titulo) {
+  try {
+    const folder   = DriveApp.getFolderById(DRIVE_FOLDER_ID);
+    const agora    = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd");
+    const nomeBase = csvName.replace(/\.csv$/i, "");
+
+    // Cria subpasta com data
+    let subFolder;
+    const subFolders = folder.getFoldersByName(agora);
+    if (subFolders.hasNext()) {
+      subFolder = subFolders.next();
+    } else {
+      subFolder = folder.createFolder(agora);
+    }
+
+    if (files.pdf)  subFolder.createFile(files.pdf.copyBlob().setName(`${nomeBase}.pdf`));
+    if (files.xlsx) subFolder.createFile(files.xlsx.copyBlob().setName(`${nomeBase}.xlsx`));
+    if (files.md)   subFolder.createFile(files.md.copyBlob().setName(`${nomeBase}.md`));
+    if (files.html) subFolder.createFile(files.html.copyBlob().setName(`${nomeBase}.html`));
+
+    Logger.log(`Drive: arquivos salvos em pasta ${agora}`);
+  } catch (e) {
+    Logger.log(`Drive erro: ${e.message}`);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Responde por e-mail com assunto informativo
+// ─────────────────────────────────────────────────────────────────────────────
+
+function _sendReply(originalMessage, resultados, titulo) {
+  const agora   = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "dd/MM/yyyy 'às' HH:mm");
+  const sucesso = resultados.filter(r => !r.erro);
+  const erros   = resultados.filter(r =>  r.erro);
+  const attachments = [];
+
+  let corpo = `Olá!\n\nRelatório gerado em ${agora}.\n\n`;
+
+  if (sucesso.length > 0) {
+    corpo += `✅ ${sucesso.length} arquivo${sucesso.length > 1 ? "s" : ""} gerado${sucesso.length > 1 ? "s" : ""} com sucesso:\n`;
+    for (const r of sucesso) {
+      const base = r.csv.replace(/\.csv$/i, "");
+      const ext = r.csv.split(".").pop().toLowerCase();
+      corpo += `\n  📄 ${r.csv}\n     • ${base}.pdf — Relatório completo com gráficos\n     • ${base}.xlsx — Planilha com estatísticas\n     • ${base}.md — Versão Markdown\n     • ${base}.html — Dashboard interativo (abra no navegador)\n`;
+      if (r.files.pdf)  attachments.push(r.files.pdf);
+      if (r.files.xlsx) attachments.push(r.files.xlsx);
+      if (r.files.md)   attachments.push(r.files.md);
+      if (r.files.html) attachments.push(r.files.html);
+    }
+    if (DRIVE_FOLDER_ID) {
+      corpo += `\n📁 Os arquivos também foram salvos no Google Drive.\n`;
+    }
+  }
+
+  if (erros.length > 0) {
+    corpo += `\n❌ ${erros.length} arquivo${erros.length > 1 ? "s" : ""} com erro:\n`;
+    for (const r of erros) corpo += `  • ${r.csv}: ${r.erro}\n`;
+    corpo += `\nSerão reprocessados automaticamente no próximo ciclo.\n`;
+  }
+
+  corpo += `\n— DataReport CLI · ${EMPRESA}`;
+
+  // Envia a resposta com os anexos
+  originalMessage.reply(corpo, { attachments });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// WhatsApp via Twilio
+// ─────────────────────────────────────────────────────────────────────────────
+
+function _sendWhatsApp(resultados, titulo) {
+  try {
+    const sucesso = resultados.filter(r => !r.erro);
+    const erros   = resultados.filter(r =>  r.erro);
+    const agora   = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "dd/MM/yyyy 'às' HH:mm");
+
+    let msg = `DataReport - ${EMPRESA}\n\n`;
+    msg += `Relatorio: ${titulo}\n`;
+    msg += `Horario: ${agora}\n\n`;
+
+    if (sucesso.length > 0) {
+      msg += `OK: ${sucesso.length} relatorio${sucesso.length > 1 ? "s" : ""} gerado${sucesso.length > 1 ? "s" : ""}\n`;
+      for (const r of sucesso) msg += `  - ${r.csv}\n`;
+      msg += `\nArquivos enviados para o e-mail.`;
+      if (DRIVE_FOLDER_ID) msg += ` Salvos no Drive tambem.`;
+    }
+
+    if (erros.length > 0) {
+      msg += `\n\nERRO em ${erros.length} arquivo${erros.length > 1 ? "s" : ""}:\n`;
+      for (const r of erros) msg += `  - ${r.csv}\n`;
+      msg += `Sera reprocessado automaticamente.`;
+    }
+
+    const url     = `https://api.twilio.com/2010-04-01/Accounts/${TWILIO_SID}/Messages.json`;
+    const payload = `From=${encodeURIComponent(TWILIO_FROM)}&To=${encodeURIComponent(WHATSAPP_TO)}&Body=${encodeURIComponent(msg)}`;
+
+    UrlFetchApp.fetch(url, {
+      method: "post",
+      contentType: "application/x-www-form-urlencoded",
+      payload,
+      headers: { "Authorization": "Basic " + Utilities.base64Encode(`${TWILIO_SID}:${TWILIO_TOKEN}`) },
+      muteHttpExceptions: true,
+    });
+  } catch (e) {
+    Logger.log(`WhatsApp erro: ${e.message}`);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Log de histórico no Google Sheets
+// ─────────────────────────────────────────────────────────────────────────────
+
+function _logToSheets(resultados, titulo) {
+  if (!SHEETS_LOG_ID) return;
+  try {
+    const ss    = SpreadsheetApp.openById(SHEETS_LOG_ID);
+    let sheet   = ss.getSheetByName("Histórico");
+    if (!sheet) {
+      sheet = ss.insertSheet("Histórico");
+      sheet.appendRow(["Data/Hora", "Título", "Arquivo CSV", "Status", "Erro"]);
+      sheet.getRange(1, 1, 1, 5).setFontWeight("bold")
+           .setBackground("#111111").setFontColor("#ffffff");
+    }
+    const agora = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "dd/MM/yyyy HH:mm:ss");
+    for (const r of resultados) {
+      sheet.appendRow([agora, titulo, r.csv, r.erro ? "ERRO" : "OK", r.erro || ""]);
+    }
+  } catch (e) {
+    Logger.log(`Sheets log erro: ${e.message}`);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Limpeza automática de retries antigos
+// ─────────────────────────────────────────────────────────────────────────────
+
+function _cleanOldRetries() {
+  try {
+    const props   = PropertiesService.getScriptProperties();
+    const all     = props.getProperties();
+    const cutoff  = Date.now() - RETRY_TTL_DAYS * 24 * 60 * 60 * 1000;
+    let cleaned   = 0;
+
+    for (const key of Object.keys(all)) {
+      if (!key.startsWith("retry_")) continue;
+      const tsKey = key.replace("retry_", "ts_");
+      const ts    = parseInt(all[tsKey] || "0");
+      if (ts > 0 && ts < cutoff) {
+        props.deleteProperty(key);
+        props.deleteProperty(tsKey);
+        cleaned++;
+      }
+    }
+    if (cleaned > 0) Logger.log(`Limpeza: ${cleaned} retry(s) antigo(s) removido(s).`);
+  } catch (e) {
+    Logger.log(`Limpeza erro: ${e.message}`);
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Utilitários
+// ─────────────────────────────────────────────────────────────────────────────
+
+function _getOrCreateLabel(name) {
+  return GmailApp.getUserLabelByName(name) || GmailApp.createLabel(name);
+}
+
+function _getRetryCount(thread) {
+  return parseInt(PropertiesService.getScriptProperties().getProperty(`retry_${thread.getId()}`) || "0");
+}
+
+function _setRetryCount(thread, count) {
+  const props = PropertiesService.getScriptProperties();
+  props.setProperty(`retry_${thread.getId()}`, String(count));
+  props.setProperty(`ts_${thread.getId()}`, String(Date.now()));
+}
+
+function _clearRetryCount(thread) {
+  const props = PropertiesService.getScriptProperties();
+  props.deleteProperty(`retry_${thread.getId()}`);
+  props.deleteProperty(`ts_${thread.getId()}`);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Triggers
+// ─────────────────────────────────────────────────────────────────────────────
+
+function setupTrigger() {
+  for (const t of ScriptApp.getProjectTriggers()) ScriptApp.deleteTrigger(t);
+  ScriptApp.newTrigger("checkEmails").timeBased().everyMinutes(1).create();
+  ScriptApp.newTrigger("pingServer").timeBased().everyMinutes(5).create();
+  Logger.log("✓ Triggers configurados!");
+  Logger.log("  • checkEmails → a cada 1 minutos");
+  Logger.log("  • pingServer  → a cada 5 minutos");
+}
+
+function removeTrigger() {
+  for (const t of ScriptApp.getProjectTriggers()) ScriptApp.deleteTrigger(t);
+  Logger.log("✓ Triggers removidos.");
+}
