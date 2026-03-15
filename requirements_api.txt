@@ -1,0 +1,9 @@
+pandas
+markdown
+weasyprint
+matplotlib
+numpy
+openpyxl
+flask
+gunicorn
+requests
