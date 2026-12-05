@@ -1,9 +1,13 @@
-pandas
-markdown
-weasyprint
-matplotlib
-numpy
-openpyxl
-flask
-gunicorn
-requests
+# DataReport — dependências com versões fixadas (Python 3.11, testado em 05/12/2026)
+# ATENÇÃO: pydyf precisa ficar no 0.8.0 — o weasyprint 60.2 quebra com pydyf >= 0.9
+# (erro verificado: TypeError: PDF.__init__() takes 1 positional argument but 3 were given)
+pandas==2.2.2
+numpy==1.26.4
+matplotlib==3.8.4
+openpyxl==3.1.2
+markdown==3.6
+weasyprint==60.2
+pydyf==0.8.0
+flask==3.0.3
+gunicorn==22.0.0
+requests==2.32.3

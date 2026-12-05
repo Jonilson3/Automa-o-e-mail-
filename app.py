@@ -2,9 +2,9 @@
 """
 DataReport API
 ==============
-API Flask hospedada no Railway.
+API Flask hospedada no Render (Docker).
 Recebe um CSV via POST /generate, roda o main.py e retorna um ZIP
-com PDF + Excel + Markdown.
+com PDF + Excel + Markdown + HTML.
 
 Rotas:
     GET  /         — health check
@@ -22,8 +22,16 @@ from flask import Flask, jsonify, request, send_file
 
 app = Flask(__name__)
 
-# Chave secreta para proteger a API (defina no Railway como variável de ambiente)
-API_KEY = os.environ.get("DATAREPORT_API_KEY", "troque-esta-chave-secreta")
+# Chave secreta para proteger a API.
+# OBRIGATÓRIA: defina DATAREPORT_API_KEY nas variáveis de ambiente do Render.
+# Não existe mais chave padrão — sem ela a API nem sobe (falha clara na largada).
+API_KEY = os.environ.get("DATAREPORT_API_KEY")
+if not API_KEY:
+    raise RuntimeError(
+        "DATAREPORT_API_KEY não definida. "
+        "Defina a variável de ambiente DATAREPORT_API_KEY no Render "
+        "(mesmo valor usado no Apps Script) e reinicie o serviço."
+    )
 
 EMPRESA       = os.environ.get("DATAREPORT_EMPRESA", "Minha Empresa Ltda")
 MAIN_PY_PATH  = Path(__file__).parent / "main.py"

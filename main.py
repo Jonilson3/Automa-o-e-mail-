@@ -152,7 +152,7 @@ def analyze(df: pd.DataFrame) -> dict[str, Any]:
     date_cols: list[str] = []
     for col in df.select_dtypes(exclude="number").columns:
         try:
-            converted = pd.to_datetime(df[col], infer_datetime_format=True)
+            converted = pd.to_datetime(df[col])
             if converted.notna().sum() > n * 0.5:
                 df[col] = converted
                 date_cols.append(col)
