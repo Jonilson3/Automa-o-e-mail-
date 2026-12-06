@@ -1,3 +1,164 @@
+# DataReport — v2 (06/12/2026)
+
+Trabalho feito numa cópia local em `datareport_v2/` (a partir de
+`datareport_melhorado/`). **Nada foi enviado ao GitHub, nada mudou no
+Render nem no Apps Script ao vivo** — para colocar a v2 no ar é preciso
+subir os arquivos e colar o `Codigo.gs` novo no projeto DataReport.
+
+## Por que a v2 existe
+
+No teste por e-mail de 05/12/2026 às 21:40 o caminho completo funcionou,
+mas o primeiro teste falhou em silêncio: o anexo chegou como
+`vendas_exemplo.csv.txt` (o WhatsApp acrescenta `.txt` ao baixar o CSV),
+o script só aceitava `.csv/.xlsx/.xls` e marcou o e-mail como processado
+sem responder nada. Além disso, a resposta que chegou depois tinha o
+nome do arquivo corrompido (`?????? vendas_exemplo.csv`).
+
+## O que mudou
+
+### 1. `.csv.txt` aceito — e nunca mais silêncio
+- `Codigo.gs` (v8): `_isDataFile()` / `_normalizeFileName()` aceitam
+  `.csv.txt`, `.xlsx.txt` e `.xls.txt`; o nome é normalizado para
+  `.csv`/`.xlsx` antes de enviar à API.
+- Se o e-mail não tiver nenhum anexo válido, o script **responde
+  explicando o problema** (`_sendNoDataReply()`): lista os arquivos
+  recebidos, explica o caso do `.csv.txt` e como reenviar. Antes marcava
+  como processado em silêncio. Não entra em retry (não é erro transitório).
+- `main.py`/`app.py` também aceitam `.csv.txt` (loader normaliza o nome;
+  API normaliza o nome do upload).
+
+### 2. E-mail de resposta corrigido e melhorado
+- **Causa do `??????`:** o corpo da resposta usava o emoji 📄 antes do
+  nome do arquivo. Emojis (caracteres fora do plano básico) chegavam
+  corrompidos no Gmail do celular. O corpo agora é texto puro, sem emoji
+  (`[OK]` / `[ERRO]`, marcadores `-`). Acentos foram mantidos — eles
+  sempre renderizaram corretamente.
+- A resposta agora traz um **resumo do relatório**: registros, colunas,
+  qualidade (letra e nota), completude, duplicatas, até 2 totais numéricos
+  em R$ e a categoria em destaque — lidos do novo `summary.json`.
+- Inclui os 3 principais insights e a descrição dos 4 arquivos.
+- Se tudo falhar, a abertura diz "Não consegui gerar o relatório"
+  (antes dizia "está pronto" mesmo com erro).
+- Erro 400 da API (arquivo inválido) agora é **permanente**: não entra
+  em retry e a mensagem amigável da API vai para o e-mail
+  (`_callAPI()` lê o campo `error` da resposta).
+
+### 3. `main.py` quebrado em módulos (`datareport/`)
+- `main.py` (1.642 linhas, 78 KB) virou um pacote — `main.py` agora é
+  só a CLI fina (~100 linhas, mesmos argumentos + `--out-summary`):
+  - `datareport/config.py` — constantes, paleta, notas, logo
+  - `datareport/errors.py` — `DataReportError` (erro amigável pt-BR)
+  - `datareport/loader.py` — leitura CSV/Excel, `.csv.txt`, validação
+  - `datareport/analysis.py` — estatísticas, qualidade, perfil, insights
+  - `datareport/charts.py` — gráficos matplotlib
+  - `datareport/report_pdf.py` — HTML do PDF + CSS + exportação
+  - `datareport/report_markdown.py` — Markdown
+  - `datareport/report_excel.py` — Excel (6 abas)
+  - `datareport/report_html.py` — dashboard interativo
+  - `datareport/summary.py` — `summary.json`
+  - `datareport/pipeline.py` — orquestração (ler → analisar → gerar)
+  - `datareport/assets/logo.png` — a logo saiu do base64 embutido no
+    código (5.430 bytes) e virou arquivo; `config.py` carrega na hora.
+- Comportamento da CLI/API mantido: mesmos argumentos, mesmas saídas,
+  mesmo ZIP (agora com `summary.json` junto).
+
+### 4. CSS do PDF corrigido (weasyprint)
+- Removidos `gap: 18px` / `gap: 40px` e `width: calc(100% - 110px)` —
+  o weasyprint ignora `gap()` e `calc()` e o layout caía no padrão.
+- Agora: espaçamento com `margin-right`/`padding`, metadados da capa
+  com `display: table` + `table-cell`, e uma única margem lateral no
+  wrapper `.page-content { padding: 0 55px; }` em vez de margem em cada
+  elemento. O CSS do HTML interativo (navegador) não mudou.
+
+### 5. `Procfile.txt` removido
+- O Render usa o `Dockerfile`; o `Procfile.txt` era ignorado. Removido
+  da v2. (O `Dockerfile` não mudou.)
+
+### 6. Validação e erros amigáveis
+- `DataReportError` (exit 2 na CLI): arquivo vazio (0 bytes), sem linhas
+  de dados, com menos de 2 colunas, ou ilegível → mensagem em pt-BR,
+  sem traceback.
+- `app.py`: arquivo vazio → 400; erro de validação → 400 com a mensagem
+  amigável; só erro inesperado → 500 genérico (detalhe só no log do
+  servidor, nunca na resposta).
+- `Codigo.gs`: erro 400 não gera retry; erro 500/502 continua com retry
+  até 3× como antes.
+
+### 7. `summary.json` (novo)
+- Gerado junto com os 4 arquivos (`--out-summary` na CLI; a API inclui
+  no ZIP como `summary.json`): título, empresa, data, registros, colunas,
+  nota/letra de qualidade, completude, duplicatas, totais numéricos,
+  categoria em destaque e os 3 principais insights. É o que alimenta o
+  resumo no e-mail de resposta.
+
+## Testes feitos (local, 06/12/2026 — tudo passou)
+
+CSV de teste: `teste/vendas_exemplo.csv` (12 linhas, fictício).
+Ambiente: venv Python 3.12.3 com os `requirements.txt` fixados.
+
+| Teste | Resultado |
+|---|---|
+| CLI com `vendas_exemplo.csv` | PASS — exit 0; PDF 206.862 bytes válido (PDF 1.7, 8 págs, WeasyPrint 60.2); Excel 9.740 bytes, 6 abas (Resumo, Dados Completos, Estatísticas, Categoria, Cliente, Correlação); MD 2.241 bytes; HTML 22.778 bytes; qualidade **A (92/100)**; summary.json com 12 registros, total Preço R$ 8.728,90, destaque Eletrônicos 58,3% |
+| CLI com `vendas_exemplo.csv.txt` | PASS — exit 0, mesmos 4 arquivos + summary, qualidade A (92/100) |
+| CLI com CSV vazio (0 bytes) | PASS — exit 2, `ERRO: O arquivo 'vazio.csv' está vazio (0 bytes)...`, sem traceback |
+| CLI com 1 coluna | PASS — exit 2, erro amigável, sem traceback |
+| CLI com conteúdo inválido | PASS — exit 2, erro amigável, sem traceback |
+| CLI com arquivo inexistente | PASS — exit 1, `ERRO: Arquivo não encontrado...` |
+| API `GET /` com chave | PASS — 200 `{"status":"ok"}` |
+| API `POST /generate` sem chave | PASS — 401 |
+| API `POST` com chave + CSV | PASS — 200, ZIP com 5 arquivos (4 + `summary.json`, qualidade A, 12 registros) |
+| API `POST` com chave + `.csv.txt` | PASS — 200, ZIP com os 5 arquivos |
+| API `POST` com chave + CSV vazio | PASS — 400, `{"error":"O arquivo enviado está vazio (0 bytes)..."}`, sem traceback |
+| API `POST` com chave + CSV inválido | PASS — 400, erro amigável em pt-BR |
+| API `POST` sem arquivo | PASS — 400 |
+| `Codigo.gs` — sintaxe | PASS — `node --check` OK |
+| `Codigo.gs` — corpo do e-mail (harness Node com o `summary.json` real) | PASS — sucesso: resumo com totais em R$, 3 destaques, 4 anexos, **zero emoji, zero `??????`**; sem anexo válido: explica o `.csv.txt` e como reenviar; erro: abertura "Não consegui gerar" + mensagem da API |
+| PDF — avisos de CSS | PASS — nenhum aviso de `gap`/`calc` no log do weasyprint (só os 3 avisos pré-existentes do pandas sobre formato de data) |
+
+A chave usada nos testes da API foi uma chave fictícia passada só na
+linha de comando (`DATAREPORT_API_KEY=chave-teste-v2-so-para-teste`);
+não foi escrita em nenhum arquivo.
+
+## Arquivos alterados / criados / removidos
+
+- **Criados:** `datareport/` (12 módulos + `assets/logo.png`),
+  `teste/summary.json` (saída do teste v2).
+- **Alterados:** `main.py` (virou CLI fina), `app.py` (v2),
+  `Codigo.gs` (v8), `README.md`, `CHANGES.md` (este arquivo),
+  `DEPLOY_RENDER.md` (nota sobre o Procfile removido),
+  `teste/relatorio.{pdf,xlsx,md,html}` (regenerados pela v2).
+- **Removidos:** `Procfile.txt`; `Codigo_v2.gs.txt` (o arquivo antigo
+  com credenciais vazadas — o original continua em
+  `datareport_melhorado/`; a v2 não deve carregar esse arquivo).
+- **Sem mudança:** `requirements.txt` (versões fixadas mantidas),
+  `Dockerfile`, `ROTACAO_SEGREDOS.md` (rotação do Twilio ainda pendente).
+
+## Para colocar a v2 no ar (não feito aqui)
+
+1. Subir os arquivos da v2 no repositório (o `Dockerfile` já existe;
+   o Render faz redeploy sozinho).
+2. No Apps Script do projeto DataReport, colar o `Codigo.gs` v8 por
+   cima do atual e salvar (as Script properties não mudam).
+3. Testar de novo por e-mail: mandar o CSV e conferir a resposta com
+   o resumo; mandar um `vendas.csv.txt` e conferir que agora gera o
+   relatório (antes falhava em silêncio).
+
+## O que NÃO foi mudado (de propósito)
+
+- **Nada de deploy:** GitHub, Render e Apps Script ao vivo intocados.
+- **Nenhum segredo** foi gerado, lido ou escrito: a chave da API e o
+  token do Twilio continuam só onde já estavam (Render / Script
+  properties). A rotação do Twilio continua pendente.
+- **Nenhuma mudança de preço/planos** e nenhuma mudança no comportamento
+  dos relatórios (mesmas abas, mesmos gráficos, mesma nota A 92/100 no
+  CSV de teste).
+- O CSS do HTML interativo continua com `gap`/grid — é CSS de navegador,
+  não do weasyprint, e funciona.
+- Os 3 avisos do pandas sobre inferência de formato de data continuam
+  (não quebram nada; só aviso).
+
+---
+
 # DataReport — o que mudou (05/12/2026)
 
 Arquivos originais baixados do repositório `Jonilson3/Automa-o-e-mail-`

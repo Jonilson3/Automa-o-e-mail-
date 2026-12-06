@@ -22,19 +22,33 @@
 
 ---
 
-## 📁 Estrutura do Repositório
+## 📁 Estrutura do Repositório (v2)
 
 ```
 datareport-api/
-├── main.py           # Motor principal — análise + geração de relatórios
-├── app.py            # API Flask — recebe CSV e retorna ZIP com relatórios
-├── requirements.txt  # Dependências Python
-├── Dockerfile        # Ambiente Docker para o Render
-├── Procfile          # Comando de inicialização
-└── README.md         # Este guia
+├── main.py            # CLI fina — só argumentos, chama o pacote datareport
+├── datareport/        # Pacote com toda a lógica
+│   ├── config.py      # Constantes, paleta, notas de qualidade, logo
+│   ├── errors.py      # DataReportError (erro amigável em pt-BR)
+│   ├── loader.py      # Leitura de CSV/Excel (+ ".csv.txt" do WhatsApp)
+│   ├── analysis.py    # Estatísticas, qualidade, perfil, insights
+│   ├── charts.py      # Gráficos matplotlib
+│   ├── report_pdf.py  # HTML do PDF + CSS compatível com weasyprint
+│   ├── report_excel.py
+│   ├── report_markdown.py
+│   ├── report_html.py # Dashboard interativo
+│   ├── summary.py     # summary.json (resumo p/ o e-mail de resposta)
+│   ├── pipeline.py    # Orquestração: ler → analisar → gerar tudo
+│   └── assets/logo.png
+├── app.py             # API Flask — recebe CSV e retorna ZIP com relatórios
+├── requirements.txt   # Dependências Python (versões fixadas)
+├── Dockerfile         # Ambiente Docker para o Render
+├── Codigo.gs          # Google Apps Script v8 (não vai no repo — fica no script.google.com)
+└── README.md          # Este guia
 ```
 
 > O arquivo `Codigo.gs` (Google Apps Script) **não vai no repositório** — ele fica no script.google.com.
+> O `Procfile.txt` foi removido na v2: o Render usa o `Dockerfile`.
 
 ---
 
@@ -52,12 +66,12 @@ datareport-api/
 
 1. Acesse **github.com** → clique em **"New repository"**
 2. Nome: `datareport-api` → marque **Private** → **Create**
-3. Clique em **"uploading an existing file"** e suba estes 5 arquivos:
+3. Clique em **"uploading an existing file"** e suba estes arquivos:
    - `main.py`
+   - `datareport/` (a pasta inteira, com `assets/logo.png`)
    - `app.py`
    - `requirements.txt`
    - `Dockerfile`
-   - `Procfile`
 4. Clique em **"Commit changes"**
 
 ---
@@ -116,13 +130,19 @@ Deve aparecer:
 
 ### 2.2 — Preencher as configurações
 
-No topo do arquivo, edite as 3 linhas obrigatórias:
+Na v2 os segredos **não ficam no código**: cadastre em
+**Project Settings (⚙️) > Script properties** (ou rode a função
+`setupProperties()` 1 vez e depois apague os valores dela):
 
-```javascript
-const RENDER_URL = "https://datareport-api.onrender.com/generate"; // ← sua URL + /generate
-const API_KEY    = "minha-chave-2026-xyz";  // ← mesma chave do Render
-const EMPRESA    = "Minha Empresa Ltda";    // ← nome da sua empresa
-```
+| Propriedade | Valor |
+|---|---|
+| `RENDER_URL` | URL da API + `/generate` (ex.: `https://SEU-SERVICO.onrender.com/generate`) |
+| `API_KEY` | A mesma chave de `DATAREPORT_API_KEY` do Render |
+| `EMPRESA` | Nome que aparece no rodapé dos relatórios |
+
+Opcionais (vazios = recurso desligado): `DRIVE_FOLDER_ID`,
+`SHEETS_LOG_ID`, `TWILIO_SID`, `TWILIO_TOKEN`, `TWILIO_FROM`,
+`WHATSAPP_TO`.
 
 ---
 
@@ -169,10 +189,13 @@ const SHEETS_LOG_ID = "";    // ex: "1XYZabc456..."
 1. Abra o **Gmail** no celular ou PC
 2. Crie um novo e-mail **para si mesmo**
 3. **Assunto:** será o título do relatório (ex: `Vendas Março 2026`)
-4. **Anexo:** qualquer arquivo `.csv` ou `.xlsx`
+4. **Anexo:** qualquer arquivo `.csv` ou `.xlsx` — também vale
+   `.csv.txt` (o WhatsApp acrescenta `.txt` ao baixar o CSV; a v2
+   aceita e normaliza o nome)
 5. **Envie!**
 
-Em até **1-2 minutos** você receberá a resposta com:
+Em até **1-2 minutos** você receberá a resposta com o resumo do
+relatório no corpo do e-mail (registros, qualidade, totais) e:
 
 | Arquivo | Conteúdo |
 |---|---|
@@ -180,6 +203,9 @@ Em até **1-2 minutos** você receberá a resposta com:
 | `📊 relatorio.xlsx` | Planilha formatada com estatísticas e distribuições |
 | `📝 relatorio.md` | Versão Markdown estruturada |
 | `🌐 relatorio.html` | Dashboard interativo — abra no navegador |
+
+Se o e-mail não tiver nenhum anexo válido, você recebe uma resposta
+explicando o problema e como reenviar — nunca mais fica sem resposta.
 
 ---
 
@@ -199,18 +225,16 @@ Após alterar, execute `setupTrigger()` novamente.
 
 ### Atualizar a logo da empresa
 
-No `main.py`, linha com `_LOGO_B64`:
-1. Converta sua nova logo para base64: [base64.guru](https://base64.guru/converter/encode/image)
-2. Substitua o valor da variável `_LOGO_B64`
-3. Suba o arquivo atualizado no GitHub
+A logo fica em `datareport/assets/logo.png` — é só substituir o arquivo
+por outra imagem PNG com o mesmo nome. Sem base64 no código.
 
 ---
 
 ### Alterar as cores do relatório
 
-No `main.py`, altere a variável `_PALETTE`:
+Em `datareport/config.py`, altere a variável `PALETTE`:
 ```python
-_PALETTE = ["#f59e0b", "#ef4444", "#10b981", "#3b82f6",
+PALETTE = ["#f59e0b", "#ef4444", "#10b981", "#3b82f6",
             "#8b5cf6", "#ec4899", "#06b6d4", "#84cc16"]
 ```
 
@@ -232,14 +256,20 @@ Para reativar, execute `setupTrigger()` novamente.
 | Erro 502 | Servidor adormeceu — o retry automático vai resolver |
 | Erro 405 | A `RENDER_URL` está sem `/generate` no final |
 | CSV não lido | Verifique se o arquivo tem mais de 1 coluna |
+| Arquivo vazio / inválido | A v2 responde com erro amigável em pt-BR (exit 2 na CLI, 400 na API) — sem traceback |
+| Anexo `.csv.txt` | Aceito desde a v2 (o nome é normalizado para `.csv`) |
 | Build falhou | Confirme que o `Dockerfile` está no repositório |
 
 ---
 
 ## 📦 O que cada arquivo faz
 
-### `main.py`
-Motor principal da análise. Recebe um CSV/Excel e gera:
+### `main.py` + pacote `datareport/`
+CLI fina + pacote com a lógica separada por responsabilidade: `loader`
+(leitura e validação), `analysis` (estatísticas, qualidade, insights),
+`charts` (gráficos), `report_pdf` / `report_excel` / `report_markdown` /
+`report_html` (saídas), `summary` (resumo JSON) e `pipeline`
+(orquestração). Recebe um CSV/Excel e gera:
 - Estatísticas numéricas completas (média, desvio, percentis, assimetria, curtose)
 - Distribuições categóricas com gráficos de pizza ou barras
 - Matriz de correlação com heatmap
@@ -249,19 +279,22 @@ Motor principal da análise. Recebe um CSV/Excel e gera:
 
 ### `app.py`
 API Flask que:
-- Recebe o CSV via POST `/generate`
+- Recebe o CSV via POST `/generate` (aceita também `.csv.txt`)
 - Valida a API Key no header `X-API-Key`
 - Roda o `main.py` em subprocesso
-- Retorna um ZIP com PDF + Excel + MD + HTML
+- Erro de validação volta 400 com mensagem amigável em pt-BR; só erro
+  inesperado volta 500
+- Retorna um ZIP com PDF + Excel + MD + HTML + `summary.json`
 
-### `Codigo.gs`
+### `Codigo.gs` (v8)
 Apps Script que:
 - Monitora o Gmail a cada 1 minuto
 - Pinga o servidor a cada 5 minutos para não adormecer
-- Detecta e-mails não lidos com `.csv` ou `.xlsx` anexado
-- Chama a API e extrai o ZIP
-- Responde o e-mail com os 4 arquivos
-- Retry automático em caso de falha (até 3 tentativas)
+- Detecta e-mails não lidos com `.csv` ou `.xlsx` anexado (aceita `.csv.txt`)
+- Se não houver anexo válido, responde explicando o problema
+- Chama a API e extrai o ZIP (inclui o `summary.json`)
+- Responde o e-mail com os 4 arquivos + resumo no corpo (texto puro, sem emoji)
+- Erro 400 da API não gera retry; erro 500/502 tem retry automático (até 3 tentativas)
 - Limpeza automática de retries antigos (>7 dias)
 - Log opcional no Google Sheets
 - Salvamento opcional no Google Drive
