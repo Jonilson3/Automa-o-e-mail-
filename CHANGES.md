@@ -1,3 +1,38 @@
+# DataReport — v2.2 (06/12/2026)
+
+## O que mudou na v2.2
+
+### 1. Rótulo do resumo corrigido (`Codigo.gs` v9)
+No re-teste por e-mail de 05/12/2026 às 22:49 (v2.1), o resumo veio
+certo no conteúdo, mas o rótulo era redundante: "Total - Total:
+R$ 1.463.097,32" e "Total - Quantidade: R$ 1.372,00" (R$ até em
+quantidade). Causa: `_summaryLines` sempre emitia
+`Total - ${col}: R$ X` para qualquer coluna numérica.
+- `_summaryLines` agora classifica a coluna: dinheiro (total,
+  subtotal, valor, faturamento, receita, preco/preço, amount —
+  sem acento e sem maiúscula/minúscula) rende `${col}: R$ X`;
+  quantidade e demais colunas rendem `${col}: <número simples>`
+  (`_fmtNum`, sem "R$" e sem o prefixo "Total - ").
+- Verificado com node (harness com o `summary.json` real do CSV
+  avançado, 301 linhas): linhas exatas "Total: R$ 1.463.097,32" e
+  "Quantidade: 1.372". No CSV de exemplo pequeno: "Quantidade: 37"
+  e "Preco: R$ 8.728,90". `node --check` OK no `Codigo.gs` inteiro.
+- Para colocar no ar: colar o `Codigo.gs` v9 no projeto DataReport
+  (Script properties não mudam; o Render não precisa de redeploy,
+  pois só o Apps Script mudou).
+
+### 2. Landing page (`landing/index.html`)
+Nova página de demonstração do DataReport: arquivo único e
+autocontido (sem dependências externas, só fontes do sistema),
+tema escuro, responsiva — o que o DataReport faz, como funciona
+em 3 passos, exemplo real de saída (301 vendas, nota A 100/100,
+Total R$ 1.463.097,32, 1 duplicata detectada), os 4 arquivos
+entregues e CTA por e-mail. Rodapé avisa que os números são
+dados fictícios de teste. `landing/README.md` documenta 2 opções
+de publicação (GitHub Pages e Render Static Site) — nada foi
+publicado, só preparado. Validado: sem links externos, tags
+balanceadas, serve HTTP 200 local.
+
 # DataReport — v2.1 (06/12/2026)
 
 ## O que mudou na v2.1
