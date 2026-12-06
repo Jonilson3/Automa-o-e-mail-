@@ -1,3 +1,23 @@
+# DataReport — v2.1 (06/12/2026)
+
+## O que mudou na v2.1
+
+No teste por e-mail de 05/12/2026 às 22:16 (CSV avançado, 301 linhas),
+o resumo do e-mail mostrou "Total - ID: R$ 45.156,00 | Total -
+Quantidade: R$ 1.372,00" e **não** mostrou o total em dinheiro
+(R$ 1.463.097,32). Causa: `summary.py` somava todas as colunas
+numéricas na ordem do arquivo e o `Codigo.gs` lê só as 2 primeiras.
+
+- `datareport/summary.py`: `totais_numericos` agora tem no máximo 2
+  entradas, escolhidas e ordenadas — 1º a melhor coluna de dinheiro
+  (Total/Subtotal > Valor/Faturamento/Receita > Preço), 2º a primeira
+  coluna numérica restante na ordem original (ex.: Quantidade).
+  Colunas de ID (`ID`, `codigo`, `*_id`, `... id`) nunca entram.
+  No CSV avançado o resumo passa a ser `Total: R$ 1.463.097,32 |
+  Quantidade: R$ 1.372,00`. Nada muda no `Codigo.gs` (ele já lê as
+  2 primeiras chaves) nem nos relatórios — só no `summary.json`.
+- Testes: CLI no CSV avançado e no CSV de exemplo, API GET/POST.
+
 # DataReport — v2 (06/12/2026)
 
 Trabalho feito numa cópia local em `datareport_v2/` (a partir de
