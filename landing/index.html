@@ -137,6 +137,13 @@
   }
   .cta-box p { color: var(--muted); margin: 10px auto 22px; max-width: 520px; }
 
+
+  .pix-box { margin: 24px auto 6px; max-width: 340px; }
+  .pix-box img { width: 220px; height: 220px; background: #fff; border-radius: 12px; padding: 10px; }
+  .pix-box .pix-title { color: var(--text); font-weight: 700; font-size: 18px; margin: 0 auto 14px; }
+  .pix-box .pix-note { color: var(--muted); font-size: 14px; margin: 14px auto 0; }
+  .btn-copy { border: 0; cursor: pointer; font: inherit; margin-top: 14px; }
+
   footer { padding: 32px 0 48px; color: var(--muted); font-size: 13px; text-align: center; }
   footer p + p { margin-top: 6px; }
 
@@ -167,7 +174,7 @@
       <div class="step">
         <div class="step-num">01</div>
         <h3>Contrate e envie o arquivo</h3>
-        <p>Chame no Instagram <a href="https://www.instagram.com/j.s_divugacoes/" target="_blank" rel="noopener">@j.s_divugacoes</a> para receber a chave Pix (R$ 9,90 no lançamento). Depois do pagamento, mande um e-mail com o arquivo <code>.csv</code> ou <code>.xlsx</code> anexado. O assunto do e-mail vira o título do relatório.</p>
+        <p>Pague <strong>R$ 9,90 no Pix</strong> pelo QR Code ou código copia e cola no fim desta página, mande o comprovante no Instagram <a href="https://www.instagram.com/j.s_divugacoes/" target="_blank" rel="noopener">@j.s_divugacoes</a> e depois envie um e-mail com o arquivo <code>.csv</code> ou <code>.xlsx</code> anexado. O assunto do e-mail vira o título do relatório.</p>
       </div>
       <div class="step">
         <div class="step-num">02</div>
@@ -232,8 +239,15 @@ representa 6.6% dos registros (20).</pre>
   <section>
     <div class="cta-box">
       <h2>Preço de lançamento: R$ 9,90 por relatório</h2>
-      <p>Preço normal: R$ 29,90. Chame no Instagram para receber a chave Pix, pague e mande sua planilha por e-mail. Em cerca de 1 minuto você recebe PDF, Excel, Markdown e HTML de volta.</p>
-      <a class="btn" href="https://www.instagram.com/j.s_divugacoes/" target="_blank" rel="noopener">Chamar no Instagram @j.s_divugacoes</a>
+      <p>Preço normal: R$ 29,90. Pague pelo QR Code ou pelo código copia e cola, mande o comprovante no Instagram e envie sua planilha por e-mail. Em cerca de 1 minuto você recebe PDF, Excel, Markdown e HTML de volta.</p>
+      <div class="pix-box" id="pagar">
+        <p class="pix-title">Pague R$ 9,90 no Pix</p>
+        <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAjoAAAI6AQAAAAAGM99tAAAEmklEQVR42u2dS47bQAxEiegAOpKvriP5AAI6HjU/1XIWWTgBDTwtBo4+tRBKTLGaZNv4zHEYQAABBBBA/wHoaX48xvmDe75+7q9fxz5GXbDHcxvzl5+Lq2bbC+iXfegACKCPHC9mb5PlF3dffD7nuRe9L+rbZLt/AT/n8upF7wkAswHqyOwr7r6YbfF/gfy62D786kX046J8nPMPgpcNUGNmO4s9jj+d7VNv1Lm8GWYD9B3MDtEx5cdh25AbK2ZfUvwxiNkAfYvOnn/OKadnGumR2pLKGakHOhug5syuqFwq4+/+4I0A1JjZdazZojsi2z2h9M/gZh/ysgHqq0aeKafDyq6I7rbI9EbK1HbpArMBaqlG3MUeae7tZyzcLN71YoukJIHZAPVUI6eE4dIgpb0n748idd6SAR5mA9Qzg3zMpfYwtf1wPrv2LuVxPSjfAswGqKnOlqRwCpHwqYPKuY6Tzz1KuuCNANRXZ99zxBGkLmZnCJ9CBG8EoC+I2VLNVwllmoC2+9VafrxLF5gNUF9v5NiV3u6ITElSy+4RzEcKlgfMBqivNzKl85nixGtJIlsMAX65fha/9CovG6CGakQKUzNlXAwSs/s6jkuSTDx52QC1i9lDqkBCl2S501jisxS1hpFCRRRArVdqqipbuVsVJPUZuFbZy96G2QA1jdnh62U7zXMx91ycZPSWqpI0unnZALX1RnKdvRhr2UYWNdtDz+UFmA1QT52da+Xu8EX1U0Xv8kbu5a3UjQDUO4MsXRItNqGkx9rzWIMbJsfxRgBqzGxLER3dYjVbRDR1zmfIJ9DZALWuG8l2x2JspozZBLzUuK5ahZcNUDtmb0sVSBVkS1X2qseXJBM1AlBz16/6xtzelgtxd7Ua3I1BXjZADdVIHFqdWgNGTBYdTbskne0wG6Cua5CuN6p8ryyQpPx0Scap1duDzgOAmutsMUNqNMP2pksOeeI0emoA6q5GtK1gmcUqXl9kkLfRDHgjADVWI54erivppoPPqi9Bw3XFdl42QC1jtgyKWjvI1oK/+3C/dLZhNkAddfafxuTUdJ1qb19G7CyT02A2QD0zSNuy7vo2B20pkMrVm0WcwGyAWursCNdZ5heheWRTu5nfcp+pvdF5AFB3Zi+jRk57a4Gs9rChY/5QIwB95WT4sTb8Lps0qdvNywaoXcy+lWHrtmKSWkpBdjkiO1OGAerM7GraDbJWW8EpvWRW5a25Hk8GCVBjZo+qg6qdTi1n6uxrF/s+1nE6ZJAAtdTZWdK3645iEserzE8b2E/TShNeNkAddbbUrt52nc7ZIuLwyRRL5mcD1JfZy+CzbN+VwZSWEV0Htyb50dkAdd9bzHQHUy2LWhbgZegwPTUAtdbZ89Bh72/VTzr/b9ciE9QIQP1Xak5dg6wS1TVmv7cDw2yAmjLbdAyDWXG8NqaRrrJDHmcqA0DfwOwh/WDyT2kwMN2zqUYSw2yA2sfs3HepprJOegf5o3nspNYPoG/R2bqPWK1GvmWLuUhTs/5gNkCNvZF0/fJCzSDWMQxVCYjrB1BfZn/kOAACCCCAAPrnQL8BOfIo6WjzBh8AAAAASUVORK5CYII=" alt="QR Code Pix de R$ 9,90 para o DataReport" width="220" height="220">
+        <br>
+        <button class="btn btn-copy" type="button" id="btn-copiar-pix">Copiar código Pix</button>
+        <p class="pix-note">Depois de pagar, mande o comprovante no Instagram @j.s_divugacoes.</p>
+      </div>
+      <a class="btn btn-ghost" href="https://www.instagram.com/j.s_divugacoes/" target="_blank" rel="noopener">Chamar no Instagram @j.s_divugacoes</a>
       <p>Depois do pagamento, envie o arquivo para <a href="mailto:jonilsondasilva123@gmail.com?subject=Relat%C3%B3rio%20DataReport">jonilsondasilva123@gmail.com</a>, com o título do relatório no assunto.</p>
     </div>
   </section>
@@ -244,5 +258,23 @@ representa 6.6% dos registros (20).</pre>
   </footer>
 
 </div>
+<script>
+  var PIX_COPIA_E_COLA = "00020126580014br.gov.bcb.pix0136175fafde-2c74-4469-bc4b-02796c4c20e952040000530398654049.905802BR5914JONILSON SILVA6013RIBEIRAOZINHO62140510DATAREPORT63041AE8";
+  document.getElementById("btn-copiar-pix").addEventListener("click", function () {
+    var btn = this;
+    function ok() { btn.textContent = "Copiado!"; setTimeout(function () { btn.textContent = "Copiar código Pix"; }, 2500); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(PIX_COPIA_E_COLA).then(ok, function () { fallback(); });
+    } else { fallback(); }
+    function fallback() {
+      var ta = document.createElement("textarea");
+      ta.value = PIX_COPIA_E_COLA;
+      ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); ok(); } catch (e) { btn.textContent = "Copie manualmente"; }
+      document.body.removeChild(ta);
+    }
+  });
+</script>
 </body>
 </html>

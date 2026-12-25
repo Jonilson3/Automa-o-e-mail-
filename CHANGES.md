@@ -17,6 +17,12 @@ e no bloco final; contratação via Instagram @j.s_divugacoes para
 receber a chave Pix, depois envio da planilha por e-mail. Removido
 o convite a testar "sem compromisso".
 
+### 3. QR Code Pix na landing (`landing/index.html`)
+QR Code de R$ 9,90 (chave aleatória, sem CPF/telefone expostos)
+embutido na página, com botão "Copiar código Pix" (copia e cola).
+Fluxo: pagar pelo QR/código, mandar comprovante no Instagram
+@j.s_divugacoes e enviar a planilha por e-mail.
+
 # DataReport — v2.2 (06/12/2026)
 
 ## O que mudou na v2.2
