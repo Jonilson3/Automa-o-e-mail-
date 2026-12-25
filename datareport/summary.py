@@ -20,6 +20,11 @@ from typing import Any
 # preço unitário não lidera o resumo: somar preço unitário não é um total
 # de vendas, então ele só aparece se não houver coluna de dinheiro melhor
 # nem outra numérica para preencher.
+# v2.2 (25/12/2026): quando não há coluna de total, mas há quantidade e
+# preço unitário (valor_unitario, preco_unitario, preco...), o total do
+# resumo é calculado linha a linha: soma de quantidade × preço unitário.
+# Antes, "valor_unitario" era escolhido como coluna de dinheiro e somado
+# direto — número errado num CSV de vendas.
 _MAX_TOTAIS = 2
 
 
@@ -51,6 +56,27 @@ def _rank_dinheiro(nome: str) -> int | None:
     return None
 
 
+def _eh_preco_unitario(nome: str) -> bool:
+    """True para preço por unidade: valor_unitario, preco_unitario, preco...
+
+    "valor" sozinho NÃO entra: pode já ser o total da linha, e multiplicar
+    de novo contaria em dobro. Coluna com "total" também não é unitário.
+    """
+    n = _sem_acento(nome).strip()
+    if "total" in n or "subtotal" in n:
+        return False
+    if "unitario" in n or "unit price" in n or "unit_price" in n:
+        return True
+    return n in ("preco", "price", "preco_venda", "preco de venda")
+
+
+def _eh_quantidade(nome: str) -> bool:
+    """True para coluna de quantidade: quantidade, qtd, qty, unidades..."""
+    n = _sem_acento(nome).strip()
+    return n in ("quantidade", "qtd", "qty", "quantity", "unidades",
+                 "quantidade_vendida", "qtd_vendida")
+
+
 def _totais_ordenados(df, numeric_cols: list[str]) -> dict[str, float]:
     """Monta totais_numericos com no máximo 2 entradas, já ordenadas."""
     validas = [c for c in numeric_cols if not _eh_id(c)]
@@ -62,6 +88,20 @@ def _totais_ordenados(df, numeric_cols: list[str]) -> dict[str, float]:
             return round(float(df[col].sum()), 2)
         except (TypeError, ValueError):
             return None
+
+    # Sem coluna de total pronta, mas com quantidade × preço unitário:
+    # o total de vendas é a soma linha a linha, não a soma do preço.
+    tem_total = any(_rank_dinheiro(c) == 0 for c in validas)
+    col_qtd = next((c for c in validas if _eh_quantidade(c)), None)
+    col_unit = next((c for c in validas if _eh_preco_unitario(c)), None)
+    if not tem_total and col_qtd and col_unit:
+        try:
+            total = round(float((df[col_qtd] * df[col_unit]).sum()), 2)
+        except (TypeError, ValueError):
+            total = None
+        qtd = _soma(col_qtd)
+        if total is not None and qtd is not None:
+            return {"Total": total, col_qtd: qtd}
 
     escolhidas: list[str] = []
     # 1º: a melhor coluna de dinheiro (menor rank, depois ordem original).

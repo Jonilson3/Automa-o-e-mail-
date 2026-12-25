@@ -1,3 +1,22 @@
+# DataReport — v2.3 (25/12/2026)
+
+## O que mudou na v2.3
+
+### 1. Total do resumo corrigido (`datareport/summary.py`)
+Sem coluna de total pronta, mas com quantidade e preço unitário
+(`valor_unitario`, `preco_unitario`, `preco`...), o total do resumo
+agora é a soma linha a linha de quantidade × preço unitário. Antes,
+`valor_unitario` era somado direto, gerando total errado em CSV de
+vendas. Com coluna de total pronta, ela continua sendo usada; sem
+coluna de quantidade, o comportamento antigo é mantido. Testado
+localmente: 2×R$ 10,00 + 3×R$ 20,00 + 1×R$ 5,50 = Total R$ 85,50.
+
+### 2. Landing com preço (`landing/index.html`)
+Preço de lançamento R$ 9,90 por relatório (normal R$ 29,90) no topo
+e no bloco final; contratação via Instagram @j.s_divugacoes para
+receber a chave Pix, depois envio da planilha por e-mail. Removido
+o convite a testar "sem compromisso".
+
 # DataReport — v2.2 (06/12/2026)
 
 ## O que mudou na v2.2
